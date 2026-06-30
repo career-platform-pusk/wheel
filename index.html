@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>ПУСК · Колесо призов</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+
+<!--
+  ============================================================
+   КОЛЕСО ПРИЗОВ «ПУСК»
+   Призы и шансы редактируются в массиве PRIZES ниже (в блоке скриптов).
+   weight — вес/шанс. Чем больше число, тем чаще выпадает.
+   Повербанк = 1 (самый редкий). "Пусто" даёт второй гарантированный спин.
+   Ограничение «1 раз в 24 ч» обеспечивает БОТ (на сервере), а не эта страница.
+  ============================================================
+-->
+
+<style>
+  :root{
+    --green:#3CA03C;
+    --green-dk:#1E7A2A;
+    --purple:#B02A86;
+    --purple-dk:#6E1E8C;
+    --grey:#DBDEE6;
+    --ink:#1C2230;
+    --muted:#6A7180;
+    --bg:#FFFFFF;
+    --panel:#F6F7F9;
+  }
+  *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body{ margin:0; height:100%; }
+  body{
+    font-family:'Manrope',system-ui,sans-serif;
+    background:
+      radial-gradient(120% 70% at 50% -10%, rgba(60,160,60,.12), transparent 60%),
+      radial-gradient(120% 70% at 50% 110%, rgba(176,42,134,.12), transparent 60%),
+      var(--bg);
+    color:var(--ink);
+    min-height:100%;
+    display:flex; flex-direction:column; align-items:center;
+    padding:22px 18px 30px;
+    text-align:center;
+    overflow-x:hidden;
+  }
+
+  .brand{ margin-bottom:4px; }
+  .brand h1{
+    font-size:40px; font-weight:800; letter-spacing:.04em;
+    margin:0; line-height:1;
+    background:linear-gradient(95deg,var(--green) 0%,var(--green) 38%,var(--purple) 100%);
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+  }
+  .brand p{
+    margin:7px 0 0; font-size:12.5px; font-weight:600; letter-spacing:.02em;
+    color:var(--muted); max-width:280px;
+  }
+
+  .stage{ position:relative; width:min(86vw,360px); margin:20px 0 6px; }
+  .wheel-wrap{
+    position:relative; width:100%;
+    filter:drop-shadow(0 14px 26px rgba(28,34,48,.16));
+  }
+  svg{ display:block; width:100%; height:auto; }
+  #wheel{
+    transform-box:fill-box; transform-origin:50% 50%;
+    transition:transform 4200ms cubic-bezier(.16,1,.3,1);
+  }
+  .seg-label{ font-weight:800; }
+
+  .spin-btn{
+    appearance:none; border:none; cursor:pointer;
+    margin-top:18px; width:min(86vw,360px);
+    padding:16px 20px; border-radius:16px;
+    font-family:inherit; font-size:17px; font-weight:800; letter-spacing:.02em;
+    color:#fff; background:linear-gradient(180deg,var(--green) 0%,var(--green-dk) 100%);
+    box-shadow:0 8px 18px rgba(30,122,42,.32);
+    transition:transform .12s ease, box-shadow .12s ease, opacity .2s ease;
+    touch-action:manipulation;
+  }
+  .spin-btn:active{ transform:translateY(2px); box-shadow:0 4px 10px rgba(30,122,42,.3); }
+  .spin-btn:disabled{ opacity:.55; cursor:default; box-shadow:none; }
+
+  .result{
+    margin-top:20px; width:min(86vw,360px);
+    padding:18px 18px; border-radius:18px;
+    border:1.5px solid rgba(28,34,48,.08); background:var(--panel);
+    opacity:0; transform:translateY(8px) scale(.98);
+    transition:opacity .35s ease, transform .35s ease;
+  }
+  .result.show{ opacity:1; transform:translateY(0) scale(1); }
+  .result.win{ background:linear-gradient(180deg,#EAF7EA,#F4FBF4); border-color:rgba(60,160,60,.30); }
+  .result.empty{ background:linear-gradient(180deg,#F8EEF5,#FCF6FB); border-color:rgba(176,42,134,.26); }
+  .result .eyebrow{ font-size:12px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
+  .result .prize{ font-size:24px; font-weight:800; margin:6px 0 2px; }
+  .result.win .prize{ color:var(--green-dk); }
+  .result.empty .prize{ color:var(--purple-dk); }
+  .result .hint{ font-size:13px; font-weight:600; color:var(--muted); margin-top:6px; }
+
+  @media (prefers-reduced-motion: reduce){
+    #wheel{ transition-duration:700ms; }
+  }
+</style>
+</head>
+<body>
+
+  <div class="brand">
+    <h1>ПУСК</h1>
+    <p>Платформа Успешного Старта Карьеры</p>
+  </div>
+
+  <div class="stage">
+    <div class="wheel-wrap" id="wheelWrap"></div>
+  </div>
+
+  <button class="spin-btn" id="spinBtn">Крутить колесо</button>
+
+  <div class="result" id="result" aria-live="polite">
+    <div class="eyebrow" id="rEyebrow"></div>
+    <div class="prize" id="rPrize"></div>
+    <div class="hint" id="rHint"></div>
+  </div>
+
+<script>
+  // ====== РЕДАКТИРУЕМ ЗДЕСЬ: призы и шансы ======
+  // weight — вес (чем больше, тем чаще). empty:true = "Пусто" (даёт ещё один гарантированный спин).
+  const GREEN = '#3CA03C', GREEN_DK = '#1E7A2A';
+  const PURPLE = '#B02A86', PURPLE_DK = '#6E1E8C';
+  const GREY = '#DBDEE6';
+
+  const PRIZES = [
+    { id:'powerbank', lines:['Повербанк'],                 weight:1, color:GREEN,  text:'#ffffff' },
+    { id:'cover',     lines:['Обложка на','студенческий'], weight:5, color:PURPLE, text:'#ffffff' },
+    { id:'stickers',  lines:['Стикерпак'],                 weight:6, color:GREEN,  text:'#ffffff' },
+    { id:'tower',     lines:['Фигурка','вышки'],           weight:3, color:PURPLE, text:'#ffffff' },
+    { id:'empty',     lines:['Пусто'],                     weight:4, color:GREY,   text:'#3A4150', empty:true },
+  ];
+  // ===============================================
+
+  // --- Telegram ---
+  const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+  const inTelegram = !!(tg && tg.platform && tg.platform !== 'unknown');
+  if (tg) {
+    try { tg.ready(); } catch(e){}
+    try { tg.expand(); } catch(e){}
+    try { tg.setBackgroundColor('#ffffff'); } catch(e){}
+    try { tg.setHeaderColor('#ffffff'); } catch(e){}
+  }
+
+  // --- Геометрия колеса ---
+  const N = PRIZES.length;
+  const SEG = 360 / N;
+  const CX = 160, CY = 170, R = 148, RLAB = 92;
+
+  function pt(angleDeg, radius){           // 0° = верх, по часовой стрелке
+    const a = angleDeg * Math.PI / 180;
+    return [ CX + radius * Math.sin(a), CY - radius * Math.cos(a) ];
+  }
+
+  function buildWheel(){
+    let segs = '', labels = '';
+    PRIZES.forEach((p, i) => {
+      const a0 = i * SEG, a1 = (i + 1) * SEG;
+      const [x0, y0] = pt(a0, R), [x1, y1] = pt(a1, R);
+      const large = SEG > 180 ? 1 : 0;
+      const fill = p.color === GREEN ? 'url(#gGreen)' : p.color === PURPLE ? 'url(#gMag)' : p.color;
+      segs += `<path d="M ${CX} ${CY} L ${x0.toFixed(2)} ${y0.toFixed(2)} A ${R} ${R} 0 ${large} 1 ${x1.toFixed(2)} ${y1.toFixed(2)} Z" fill="${fill}" stroke="#ffffff" stroke-width="2.5"/>`;
+
+      const B = i * SEG + SEG / 2;
+      const [lx, ly] = pt(B, RLAB);
+      const two = p.lines.length > 1;
+      let txt = `<text class="seg-label" x="0" y="${two ? -2 : 5}" fill="${p.text}" font-size="12.5" text-anchor="middle">`;
+      p.lines.forEach((ln, k) => {
+        txt += `<tspan x="0" dy="${k === 0 ? 0 : 14}">${ln}</tspan>`;
+      });
+      txt += `</text>`;
+      labels += `<g transform="translate(${lx.toFixed(2)} ${ly.toFixed(2)})">${txt}</g>`;
+    });
+
+    return `
+    <svg viewBox="0 0 320 320" xmlns="http://www.w3.org/2000/svg" aria-label="Колесо призов">
+      <defs>
+        <radialGradient id="gGreen" cx="${CX}" cy="${CY}" r="${R}" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#8FC94A"/>
+          <stop offset="55%" stop-color="#3CA03C"/>
+          <stop offset="100%" stop-color="#176B27"/>
+        </radialGradient>
+        <radialGradient id="gMag" cx="${CX}" cy="${CY}" r="${R}" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#D81E74"/>
+          <stop offset="55%" stop-color="#AE2587"/>
+          <stop offset="100%" stop-color="#6A1B8C"/>
+        </radialGradient>
+      </defs>
+      <g id="wheel">
+        ${segs}
+        ${labels}
+      </g>
+      <circle cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="#ffffff" stroke-width="6"/>
+      <circle cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="rgba(28,34,48,.08)" stroke-width="1"/>
+      <!-- ступица -->
+      <circle cx="${CX}" cy="${CY}" r="34" fill="#ffffff" stroke="${GREEN}" stroke-width="3"/>
+      <circle cx="${CX}" cy="${CY}" r="34" fill="none" stroke="${PURPLE}" stroke-width="1.5" stroke-dasharray="2 4"/>
+      <text x="${CX}" y="${CY + 5}" font-size="14" font-weight="800" text-anchor="middle" fill="${GREEN_DK}" font-family="Manrope,sans-serif">ПУСК</text>
+      <!-- указатель -->
+      <path d="M ${CX - 15} 4 L ${CX + 15} 4 L ${CX} 34 Z" fill="${PURPLE}" stroke="#ffffff" stroke-width="2.5" stroke-linejoin="round"/>
+    </svg>`;
+  }
+
+  document.getElementById('wheelWrap').innerHTML = buildWheel();
+  const wheelEl = document.getElementById('wheel');
+  const btn = document.getElementById('spinBtn');
+  const result = document.getElementById('result');
+  const rEyebrow = document.getElementById('rEyebrow');
+  const rPrize = document.getElementById('rPrize');
+  const rHint = document.getElementById('rHint');
+
+  // --- Анимация ---
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const SPIN_MS = reduce ? 700 : 4200;
+  const SPINS = reduce ? 2 : 6;
+  wheelEl.style.transition = `transform ${SPIN_MS}ms cubic-bezier(.16,1,.3,1)`;
+
+  let rotation = 0, spinning = false, spinsDone = 0, finished = false;
+
+  function pick(pool){
+    const total = pool.reduce((s, p) => s + p.weight, 0);
+    let r = Math.random() * total;
+    for (const p of pool){ if ((r -= p.weight) < 0) return p; }
+    return pool[pool.length - 1];
+  }
+
+  function spinTo(index){
+    const center = index * SEG + SEG / 2;
+    const jitter = Math.random() * (SEG * 0.5) - (SEG * 0.25); // в пределах сектора
+    let targetMod = (360 - center - jitter) % 360; if (targetMod < 0) targetMod += 360;
+    const curMod = ((rotation % 360) + 360) % 360;
+    let delta = targetMod - curMod; if (delta < 0) delta += 360;
+    rotation += SPINS * 360 + delta;
+    wheelEl.style.transform = `rotate(${rotation}deg)`;
+  }
+
+  function showResult(type, eyebrow, prize, hint){
+    result.className = 'result ' + type;
+    rEyebrow.textContent = eyebrow;
+    rPrize.textContent = prize;
+    rHint.textContent = hint;
+    requestAnimationFrame(() => result.classList.add('show'));
+  }
+
+  function sendPrize(label){
+    if (inTelegram){
+      try { tg.sendData(JSON.stringify({ prize: label })); } catch(e){}
+      // после sendData Telegram сам закрывает мини-приложение
+    }
+  }
+
+  btn.addEventListener('click', () => {
+    if (spinning || finished) return;
+    spinning = true;
+    btn.disabled = true;
+    btn.textContent = 'Крутится…';
+    result.classList.remove('show');
+
+    const pool = spinsDone === 0 ? PRIZES : PRIZES.filter(p => !p.empty);
+    const winner = pick(pool);
+    const index = PRIZES.findIndex(p => p.id === winner.id);
+    spinTo(index);
+
+    setTimeout(() => {
+      spinning = false;
+      spinsDone++;
+
+      if (winner.empty){
+        btn.disabled = false;
+        btn.textContent = 'Крутить ещё раз';
+        showResult('empty', 'Почти!', 'Выпало «Пусто»',
+                   'Крути ещё раз — приз гарантирован.');
+      } else {
+        finished = true;
+        btn.disabled = true;
+        btn.textContent = 'Готово';
+        showResult('win', 'Тебе выпало', winner.lines.join(' '),
+                   'Покажи это сообщение на стенде.');
+        sendPrize(winner.lines.join(' '));
+      }
+    }, SPIN_MS + 250);
+  });
+</script>
+</body>
+</html>
